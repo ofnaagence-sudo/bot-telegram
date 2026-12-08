@@ -58,22 +58,30 @@ def ask_claude(message, now):
         '{"when": "AAAA-MM-JJTHH:MM", "description": "..."}\n'
         'Si aucune date/heure n\'est donnée, mets "when": null.'
     )
-    out = subprocess.run(
+    res = subprocess.run(
         ["claude", "-p", prompt], capture_output=True, text=True, timeout=180
-    ).stdout
+    )
+    out = res.stdout
+    print(f"[claude] code retour={res.returncode} sortie={out[:300]!r} erreurs={res.stderr[:300]!r}")
     match = re.search(r"\{.*\}", out, re.S)
     if not match:
-        raise ValueError(f"Réponse de Claude illisible : {out[:300]}")
+        raise ValueError(f"Réponse de Claude illisible : {(out or res.stderr)[:300]}")
     return json.loads(match.group(0))
 
 
 def read_new_messages(state, now):
     updates = tg("getUpdates", offset=state["offset"], timeout=0)
+    print(f"[bot] {len(updates)} nouveau(x) message(s)")
     for u in updates:
         state["offset"] = u["update_id"] + 1
         msg = u.get("message")
-        if not msg or msg["from"]["id"] != OWNER_ID:
+        if not msg:
+            print(f"[bot] mise à jour ignorée (type : {[k for k in u if k != 'update_id']})")
+            continue
+        if msg["from"]["id"] != OWNER_ID:
+            print("[bot] message ignoré : il ne vient pas du propriétaire (TELEGRAM_OWNER_ID)")
             continue  # on ignore tout ce qui ne vient pas de toi
+        print(f"[bot] message du propriétaire, contenu : {[k for k in msg if k in ('photo','document','text','caption')]}")
         if "photo" not in msg:
             tg("sendMessage", chat_id=OWNER_ID,
                text="Envoie-moi une photo avec en légende l'heure et la description 🙂")
@@ -95,6 +103,7 @@ def read_new_messages(state, now):
             tg("sendMessage", chat_id=OWNER_ID, reply_to_message_id=msg["message_id"],
                text=f"✅ Programmé le {when.strftime('%d/%m à %H:%M')}\n\n{desc}")
         except Exception as e:  # on prévient sans bloquer les autres messages
+            print(f"[bot] erreur : {e}")
             tg("sendMessage", chat_id=OWNER_ID, reply_to_message_id=msg["message_id"],
                text=f"⚠️ Erreur, renvoie la photo : {e}")
 
